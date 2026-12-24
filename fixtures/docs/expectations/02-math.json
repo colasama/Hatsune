@@ -1,0 +1,6 @@
+{
+  "min_headings": 4,
+  "min_math_inline": 7,
+  "min_math_block": 7,
+  "expected_errors": [{ "kind": "math", "index": 6 }]
+}

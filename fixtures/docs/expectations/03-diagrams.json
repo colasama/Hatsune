@@ -1,0 +1,5 @@
+{
+  "min_headings": 12,
+  "min_diagrams": 13,
+  "expected_errors": [{ "kind": "diagram", "index": 12 }]
+}

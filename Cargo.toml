@@ -1,0 +1,80 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hatsune-core",
+    "crates/hatsune-markdown",
+    "crates/hatsune-render",
+    "crates/hatsune-ui",
+    "crates/hatsune-app",
+    "crates/hatsune-testkit",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+# Internal crates
+hatsune-core = { path = "crates/hatsune-core" }
+hatsune-markdown = { path = "crates/hatsune-markdown" }
+hatsune-render = { path = "crates/hatsune-render" }
+hatsune-ui = { path = "crates/hatsune-ui" }
+hatsune-testkit = { path = "crates/hatsune-testkit" }
+
+# Core & utilities
+anyhow = "1"
+async-channel = "2"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+directories = "6"
+lru = "0.12"
+notify = "8"
+nucleo = "0.5"
+ropey = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ulid = "1"
+urlencoding = "2"
+
+# Markdown & Rendering
+comrak = { version = "1.4", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+katex-native = { version = "0.1", features = ["raster"] }
+merman = "0.13"
+resvg = "0.45"
+tree-sitter = "0.25"
+tree-sitter-highlight = "0.25"
+tree-sitter-rust = "0.23"
+tree-sitter-javascript = "0.23"
+tree-sitter-typescript = "0.23"
+tree-sitter-python = "0.23"
+tree-sitter-json = "0.24"
+tree-sitter-bash = "0.23"
+tree-sitter-c = "0.23"
+tree-sitter-go = "0.23"
+tree-sitter-html = "0.23"
+tree-sitter-css = "0.23"
+tree-sitter-toml-ng = "0.7"
+tree-sitter-yaml = "0.7"
+
+# UI (GPUI 0.3)
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+
+# Testing
+insta = { version = "1", features = ["json", "yaml"] }
+proptest = "1"
+tempfile = "3"

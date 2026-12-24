@@ -1,0 +1,66 @@
+{
+  "name": "Hatsune Light",
+  "mode": "light",
+  "colors": {
+    "background": "#ffffff",
+    "surface": "#f7f8fa",
+    "surface_hover": "#eef0f4",
+    "surface_active": "#e5e8ef",
+    "border": "#e2e6ee",
+    "text": "#1f2328",
+    "text_muted": "#656d76",
+    "text_subtle": "#8c959f",
+    "accent": "#3b82f6",
+    "accent_muted": "#dbeafe",
+    "highlight_bg": "#fff3a3",
+    "code_bg": "#f3f4f6",
+    "code_border": "#e5e7eb",
+    "blockquote_border": "#d0d7de",
+    "blockquote_text": "#57606a",
+    "table_header_bg": "#f6f8fa",
+    "table_stripe_bg": "#fafbfc",
+    "link": "#0969da",
+    "status_saved": "#22c55e",
+    "status_dirty": "#f59e0b",
+    "status_error": "#ef4444",
+    "status_conflict": "#f97316",
+    "external_badge": "#6366f1",
+    "syntax": {
+      "keyword": "#cf222e",
+      "string": "#0a3069",
+      "comment": "#6e7781",
+      "function": "#8250df",
+      "type": "#953800",
+      "number": "#0550ae",
+      "operator": "#24292f",
+      "variable": "#24292f",
+      "attribute": "#116329",
+      "punctuation": "#57606a"
+    },
+    "tag_palette": [
+      "#4f9cf9",
+      "#34d399",
+      "#f59e0b",
+      "#f472b6",
+      "#a78bfa",
+      "#fb7185",
+      "#38bdf8",
+      "#a3e635"
+    ]
+  },
+  "typography": {
+    "ui_font": "Inter, system-ui, sans-serif",
+    "body_font": "Noto Sans CJK SC, WenQuanYi Zen Hei, system-ui, sans-serif",
+    "mono_font": "JetBrains Mono, ui-monospace, monospace",
+    "base_font_size": 15.0,
+    "code_font_size": 13.5,
+    "line_height": 1.65,
+    "heading_scales": [2.0, 1.6, 1.35, 1.15, 1.05, 1.0]
+  },
+  "spacing": {
+    "content_max_width": 720.0,
+    "block_gap": 12.0,
+    "code_radius": 6.0,
+    "sidebar_width": 260.0
+  }
+}

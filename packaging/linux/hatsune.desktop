@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Hatsune
+GenericName=Markdown Editor
+Comment=Local-first, high-performance Typora-compatible Markdown editor
+Exec=hatsune --file %F
+Icon=hatsune
+Terminal=false
+Type=Application
+Categories=Office;TextEditor;Utility;
+MimeType=text/markdown;text/x-markdown;text/plain;
+StartupWMClass=hatsune

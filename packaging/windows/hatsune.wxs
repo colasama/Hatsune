@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Hatsune" Manufacturer="Hatsune Contributors" Version="0.1.0.0"
+           UpgradeCode="B1E2D3C4-5678-4A9B-8C7D-1234567890AB">
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Hatsune">
+        <Component Id="HatsuneExe" Guid="A1B2C3D4-1111-4222-8333-444455556666">
+          <File Id="hatsune.exe" Source="target\release\hatsune.exe" KeyPath="yes"/>
+          <ProgId Id="Hatsune.Markdown" Description="Markdown Document">
+            <Extension Id="md" ContentType="text/markdown">
+              <Verb Id="open" Command="Open" TargetFile="hatsune.exe" Argument='--file "%1"'/>
+            </Extension>
+          </ProgId>
+        </Component>
+      </Directory>
+    </StandardDirectory>
+  </Package>
+</Wix>

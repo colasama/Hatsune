@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "01JGH7Z5X9K3M2Q8V4T6W0A1BC",
+  "created_at": "2026-12-24T10:00:00Z",
+  "settings": {
+    "attachment_mode": "sibling-assets",
+    "default_new_file_dir": "",
+    "link_update_on_rename": true
+  },
+  "tags": [
+    { "id": "t_work", "name": "工作", "color": "#4f9cf9" },
+    { "id": "t_read", "name": "阅读", "color": "#34d399" }
+  ],
+  "files": {
+    "notes/meeting.md": {
+      "tags": ["t_work"],
+      "pinned": true,
+      "created_at": "2026-12-24T10:01:00Z",
+      "updated_at": "2026-12-24T10:05:00Z"
+    },
+    "Index.md": {
+      "tags": ["t_read"],
+      "pinned": false
+    }
+  },
+  "order": {
+    "": ["notes", "Index.md"]
+  }
+}
