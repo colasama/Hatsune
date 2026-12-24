@@ -8,7 +8,8 @@
 - `rustup update stable`（≥1.95）；确认 GPUI 0.3 在本机 WSL2 的构建与运行：Vulkan 适配（lavapipe/dzn）或 wgpu GL 后备。
 - 跑通 `gpui_visual_tests` 的无头路径：`Window::render_to_image()` 输出一张 PNG 并用 `image` 保存。
 - 跑通 `hatsune --screenshot` 真实窗口路径（Xvfb）作为后备。
-- **验收**：`cargo test --workspace` 全绿；无头截图与 Xvfb 截图各产出 1 张可读 PNG；`cargo clippy -D warnings` 通过。
+- **CPUI 对照验证**（见 [08-cpui-vs-gpui.md](08-cpui-vs-gpui.md) §6）：同一场景（1280×800@2x、中文 + 公式位图 + 1000 块列表）分别用 GPUI 0.3 与 CPUI 0.4 写最小原型，记录启动、内存、输入/滚动帧耗时、无头截图可行性与文本 API 工作量，按切换条件决定是否维持 GPUI。
+- **验收**：`cargo test --workspace` 全绿；GPUI 无头截图与 Xvfb 截图各产出 1 张可读 PNG；CPUI `cpui-test` 产出 1 张基线 PNG；对照记录写入文档；`cargo clippy -D warnings` 通过。
 
 ### M1 · 工作区核心（无 UI）
 

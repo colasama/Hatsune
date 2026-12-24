@@ -31,6 +31,7 @@
 | 框架 | 版本 | 渲染方式 | 平台 | 优势 | 短板 | 结论 |
 |---|---|---|---|---|---|---|
 | **GPUI**（Zed） | 0.3.0，Apache-2.0 | GPU：Metal / DirectX 11 / wgpu / WASM | macOS、Windows、Linux、FreeBSD、Web(WASM)；iOS 实验 | 性能上限最高；与编辑器类应用天然契合（`shape_text`/`StyledText`/自绘 Element、虚拟化列表）；自带 headless 视觉测试渲染（Linux 用 wgpu）；gpui-component 1.1（Apache-2.0，75+ 组件：编辑器、Dock 面板、Markdown TextView、虚拟列表）精确锁定 `gpui =0.3.0` | 无内置富文本 WYSIWYG，需自研；API 仍处 0.x 演进期；Linux 需 Vulkan 加载器（可用 wgpu GL 后备） | **主选** |
+| **CPUI**（DEEIX-AI） | 0.4.3，Apache-2.0 | **纯 CPU** 软件渲染（softbuffer/winit + HarfRust/Skrifa/zeno），只重绘变化区 | macOS、Windows、Linux；iOS/Android 实验；浏览器非目标 | 无 GPU 依赖、内存低（空闲 800×600 约 28 MB）、`cpui-test` 内置字体的确定性截图测试；即时模式与"应用数据归自己"的架构契合 | 2026-11 才建仓，极年轻；无富文本/代码编辑器组件（仅 Textarea）；每帧重建全部声明控件，重内容区需严格虚拟化；无 Web 路径 | 备选外壳（详见 [08-cpui-vs-gpui.md](08-cpui-vs-gpui.md)），M0 做对照验证 |
 | Tauri 2 | 2.x | 系统 WebView | 全桌面 + 移动 | 生态最成熟；Typora 级 WYSIWYG 可直接用 CodeMirror 6 / Milkdown / ProseMirror + KaTeX + Mermaid.js，语法兼容最快达标 | 编辑与渲染依赖 WebView/JS 运行时，与"高性能、纯 Rust"目标相悖；Linux 依赖 WebKitGTK；三端渲染细节不一致 | 备选方案 B（仅在 M4 自研 WYSIWYG 成本失控时启用） |
 | Dioxus | 0.7.x | WebView（Blitz 渲染器可选） | 全端 | Rust 写组件，体验接近 React | 桌面端仍以 WebView 为主；富文本编辑同样靠 JS 生态 | 不优先 |
 | Iced | 0.14.0 | wgpu | Linux/macOS/Windows/Web | 纯 Rust、架构稳定、社区完整（COSMIC 在用） | 富文本编辑、IME、复杂文本布局需要大量自建；与 GPUI 比无编辑器先例 | 不选 |
