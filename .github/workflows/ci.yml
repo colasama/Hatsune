@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libfontconfig-dev \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev \
+            libvulkan1 mesa-vulkan-drivers fonts-noto-cjk xvfb
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run tests
+        run: cargo test --workspace
+      - name: Generate visual screenshots
+        run: bash scripts/check-visual.sh
+      - name: Build Linux release binary
+        run: cargo build --release -p hatsune-app
+      - name: Upload Linux binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: hatsune-linux-x86_64
+          path: target/release/hatsune
+      - name: Upload visual screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-visual-screenshots
+          path: out/
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tests (macOS)
+        run: cargo test --workspace
+      - name: Build macOS release binary
+        run: cargo build --release -p hatsune-app
+      - name: Upload macOS binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: hatsune-macos-arm64
+          path: target/release/hatsune
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tests (Windows)
+        run: cargo test --workspace
+      - name: Build Windows release binary
+        run: cargo build --release -p hatsune-app
+      - name: Upload Windows binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: hatsune-windows-x86_64
+          path: target/release/hatsune.exe
