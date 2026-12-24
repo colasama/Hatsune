@@ -1,0 +1,20 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# 截图与测试输出
+/out/
+/tests/snapshots/**/*.actual.png
+/tests/snapshots/**/*.diff.png
+
+# 工作区运行期状态（示例工作区与临时夹具）
+.hatsune/session.json
+.hatsune/cache/
+.hatsune/recovery/
+.hatsune/lock
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+*.swp
+.DS_Store
