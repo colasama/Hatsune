@@ -96,7 +96,7 @@ notify watcher（后台线程）→ 事件去抖 150ms → 主线程
 - 每个打开的文档一个 `SaveCoordinator`：持有 `dirty_revision`、`saved_revision`、防抖定时器。
 - 写盘策略：写同目录临时文件 → `fsync` → `rename` 覆盖（同文件系统原子）；保留原文件权限位。
 - 写前冲突检测：若磁盘文件的 mtime/size 与上次读取基线不同且内容哈希不同 → 不覆盖，回报 `SaveOutcome::Conflict`。
-- 失败（只读、磁盘满、权限）：保留脏状态，恢复 journal 持续落盘，状态栏以单一小圆点 + 红点表达，不弹模态框。
+- 失败（只读、磁盘满、权限）：保留脏状态，恢复 journal 持续落盘，标签上的小圆点变红，不弹模态框。
 - 外部文件同样适用；外部文件不写工作区 meta，也不生成 `workspace.json` 条目（外部标签不参与筛选，符合"内部文件系统"边界；打开记录写入 session 的 `external` 列表）。
 - 撤销/重做：`EditorBuffer` 基于 ropey 的事务栈，保存不影响撤销栈。
 
@@ -177,7 +177,7 @@ enum BlockKind {
 │ 外部      │                                      │
 │  draft ↗ │                                      │
 │          ├──────────────────────────────────────┤
-│          │ 状态栏：仅一个保存圆点 · 字数(可选)      │
+│          │ 右下角：字数                         │
 └──────────┴──────────────────────────────────────┘
 ```
 
@@ -195,7 +195,7 @@ enum BlockKind {
 
 ## 6. 错误处理与可观测性
 
-- `hatsune-core` 使用 `thiserror` 定义 `CoreError`（IO、锁、格式版本、冲突、只读等）；UI 层把错误映射为状态栏圆点颜色 + 可展开的提示条。
+- `hatsune-core` 使用 `thiserror` 定义 `CoreError`（IO、锁、格式版本、冲突、只读等）；UI 层把错误映射为标签圆点颜色 + 可展开的提示条。
 - 日志：`tracing` 分级输出到 `~/.local/state/hatsune/logs/`；`--screenshot` 模式输出机器可读的 `READY`/`ERROR` 行供脚本等待。
 
 ## 7. 主题与资源

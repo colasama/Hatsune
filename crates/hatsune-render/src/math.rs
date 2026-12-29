@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use thiserror::Error;
 
 /// Renderer version baked into cache keys.
-pub const MATH_RENDERER_VERSION: &str = "katex-native-0.1";
+pub const MATH_RENDERER_VERSION: &str = "katex-native-0.1-b";
 
 static KATEX_CTX: OnceLock<KatexContext> = OnceLock::new();
 
@@ -79,12 +79,13 @@ pub fn render_math(req: &MathRequest) -> Result<MathRenderOutput, MathRenderErro
         .map_err(|e| MathRenderError::Katex(e.to_string()))?;
 
     let px_per_em = f64::from(req.font_size_px.max(8.0));
-    let svg = if req.display {
-        let display_width = req
+    let svg = if req.display && layout.tag.is_some() {
+        // The tag sits against the right edge of the text column; widths here are in ems.
+        let column_px = req
             .max_width_px
-            .map(|w| f64::from(w) / f64::from(req.scale.max(0.5)))
-            .unwrap_or(720.0);
-        katex_native::svg::to_svg_display(&layout, px_per_em, &req.foreground, display_width)
+            .map_or(720.0, |w| f64::from(w) / f64::from(req.scale.max(0.5)));
+        let ems = column_px / px_per_em;
+        katex_native::svg::to_svg_display(&layout, px_per_em, &req.foreground, ems)
     } else {
         katex_native::svg::to_svg(&layout, px_per_em, &req.foreground)
     };

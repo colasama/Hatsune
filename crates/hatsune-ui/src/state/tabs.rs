@@ -63,17 +63,46 @@ impl TabManager {
 
     /// Close tab at `index`, flushing it first.
     pub fn close(&mut self, index: usize) -> Option<OpenTab> {
+        let _ = self.tabs.get_mut(index)?.editor.flush_save();
+        self.discard(index)
+    }
+
+    /// Remove tab at `index` without saving it.
+    pub fn discard(&mut self, index: usize) -> Option<OpenTab> {
         if index >= self.tabs.len() {
             return None;
         }
-        let mut removed = self.tabs.remove(index);
-        let _ = removed.editor.flush_save();
+        let removed = self.tabs.remove(index);
         if self.tabs.is_empty() {
             self.active = 0;
-        } else if self.active >= self.tabs.len() {
-            self.active = self.tabs.len() - 1;
+        } else if index < self.active || self.active >= self.tabs.len() {
+            self.active -= 1;
         }
         Some(removed)
+    }
+
+    /// Move a tab to a new position, keeping the active tab active.
+    pub fn reorder(&mut self, from: usize, to: usize) {
+        if from >= self.tabs.len() || from == to {
+            return;
+        }
+        let to = to.min(self.tabs.len() - 1);
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.active = match self.active {
+            a if a == from => to,
+            a if from < a && a <= to => a - 1,
+            a if to <= a && a < from => a + 1,
+            a => a,
+        };
+    }
+
+    /// Activate the next or previous tab, wrapping around.
+    pub fn cycle(&mut self, forward: bool) {
+        let n = self.tabs.len();
+        if n > 0 {
+            self.active = (self.active + if forward { 1 } else { n - 1 }) % n;
+        }
     }
 
     /// Flush all open tabs to disk (used on app exit or window blur).

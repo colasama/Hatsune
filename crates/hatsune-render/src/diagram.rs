@@ -2,11 +2,12 @@
 
 use crate::svg::{Bitmap, rasterize_svg};
 use hatsune_markdown::DiagramKind;
+use merman::svg::SvgPipeline;
 use std::collections::BTreeMap;
 use thiserror::Error;
 
 /// Renderer version baked into cache keys.
-pub const DIAGRAM_RENDERER_VERSION: &str = "merman-0.13";
+pub const DIAGRAM_RENDERER_VERSION: &str = "merman-0.13-b";
 
 /// Diagram rendering errors (non-fatal; UI displays source + warning banner).
 #[derive(Debug, Error)]
@@ -47,11 +48,7 @@ pub fn render_diagram(
         DiagramKind::Sequence => transpile_sequence_to_mermaid(source)?,
     };
 
-    let _ = dark_mode;
-    let rendered = merman::Renderer::new()
-        .render_svg(&mermaid_source)
-        .map_err(|e| DiagramRenderError::Mermaid(e.to_string()))?;
-    let svg = rendered.svg().to_string();
+    let svg = render_mermaid(&mermaid_source, dark_mode)?;
 
     let bitmap = rasterize_svg(&svg, scale, max_width_px)
         .map_err(|e| DiagramRenderError::Svg(e.to_string()))?;
@@ -61,6 +58,32 @@ pub fn render_diagram(
         svg,
         bitmap,
     })
+}
+
+fn render_mermaid(source: &str, dark_mode: bool) -> Result<String, DiagramRenderError> {
+    let render = |pipeline: Option<SvgPipeline>| {
+        let mut builder = merman::Renderer::builder();
+        if dark_mode {
+            let config = serde_json::json!({ "theme": "dark" });
+            builder = builder.with_site_config(merman::MermaidConfig::from_value(config));
+        }
+        if let Some(pipeline) = pipeline {
+            builder = builder.with_svg_pipeline(pipeline);
+        }
+        let renderer = builder
+            .build()
+            .map_err(|e| DiagramRenderError::Mermaid(e.to_string()))?;
+        renderer
+            .render_svg(source)
+            .map(|out| out.svg().to_string())
+            .map_err(|e| DiagramRenderError::Mermaid(e.to_string()))
+    };
+    let svg = render(None)?;
+    // `resvg` cannot draw HTML labels; ask for plain SVG text when the output relies on them.
+    if svg.contains("<foreignObject") {
+        return render(Some(SvgPipeline::resvg_safe()));
+    }
+    Ok(svg)
 }
 
 /// Transpile Typora legacy flowchart.js (` ```flow `) syntax to Mermaid `flowchart TD`.

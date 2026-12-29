@@ -29,4 +29,4 @@ pub use session::{
 };
 pub use tags::{TagFilter, TagFilterMode, TagManager, filter_tree};
 pub use watcher::{WatchEvent, WorkspaceWatcher};
-pub use workspace::{Workspace, WorkspaceEvent};
+pub use workspace::{TrashedEntry, Workspace, WorkspaceEvent};

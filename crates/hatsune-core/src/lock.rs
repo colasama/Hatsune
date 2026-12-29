@@ -95,6 +95,7 @@ pub fn is_process_alive(pid: u32) -> bool {
     {
         std::process::Command::new("kill")
             .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
             .status()
             .map(|s| s.success())
             .unwrap_or(false)

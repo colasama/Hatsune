@@ -63,8 +63,8 @@ pub struct CliArgs {
     pub theme: Option<CliTheme>,
 
     /// Window size in `<width>x<height>` logical pixels (e.g. `1280x800`).
-    #[arg(long, default_value = "1280x800")]
-    pub size: String,
+    #[arg(long)]
+    pub size: Option<String>,
 
     /// Editor mode (`wysiwyg`, `source`, `reading`).
     #[arg(long, value_enum)]
@@ -90,7 +90,7 @@ pub struct CliArgs {
 impl CliArgs {
     /// Parse `--size WxH` into `(width, height)`.
     pub fn parsed_size(&self) -> (u32, u32) {
-        if let Some((w, h)) = self.size.split_once('x')
+        if let Some((w, h)) = self.size.as_deref().unwrap_or("1280x800").split_once('x')
             && let (Ok(wi), Ok(hi)) = (w.parse::<u32>(), h.parse::<u32>())
         {
             return (wi.max(320), hi.max(240));

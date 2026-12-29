@@ -2,8 +2,9 @@
 
 use image::{ImageBuffer, Rgba};
 use resvg::tiny_skia;
-use resvg::usvg;
+use resvg::usvg::{self, fontdb};
 use std::io::Cursor;
+use std::sync::{Arc, OnceLock};
 use thiserror::Error;
 
 /// Rasterization error for SVG and bitmap conversion.
@@ -87,19 +88,52 @@ impl Bitmap {
     }
 }
 
+/// Parser options with system and KaTeX fonts. Scanning system fonts is slow, so it happens once.
+fn options() -> &'static usvg::Options<'static> {
+    static OPTIONS: OnceLock<usvg::Options<'static>> = OnceLock::new();
+    OPTIONS.get_or_init(|| {
+        let mut opt = usvg::Options::default();
+        let db = opt.fontdb_mut();
+        db.load_system_fonts();
+        for file in katex_native::FONTS {
+            // The files all claim to be upright, so their real style has to be declared here;
+            // otherwise digits and operators come out italic.
+            let italic = file.font.italic;
+            db.push_face_info(fontdb::FaceInfo {
+                id: fontdb::ID::dummy(),
+                source: fontdb::Source::Binary(Arc::new(file.data)),
+                index: 0,
+                families: vec![(
+                    file.font.family.name().to_owned(),
+                    fontdb::Language::English_UnitedStates,
+                )],
+                post_script_name: file.postscript_name(),
+                style: if italic {
+                    fontdb::Style::Italic
+                } else {
+                    fontdb::Style::Normal
+                },
+                weight: if file.font.bold {
+                    fontdb::Weight::BOLD
+                } else {
+                    fontdb::Weight::NORMAL
+                },
+                stretch: fontdb::Stretch::Normal,
+                monospaced: false,
+            });
+        }
+        opt
+    })
+}
+
 /// Rasterize an SVG document string into a [`Bitmap`] at `scale` (clamped if `max_width` is set).
 pub fn rasterize_svg(
     svg_str: &str,
     scale: f32,
     max_width: Option<u32>,
 ) -> Result<Bitmap, SvgError> {
-    let mut opt = usvg::Options::default();
-    opt.fontdb_mut().load_system_fonts();
-    for font in katex_native::FONTS {
-        opt.fontdb_mut().load_font_data(font.data.to_vec());
-    }
-
-    let tree = usvg::Tree::from_str(svg_str, &opt).map_err(|e| SvgError::Parse(e.to_string()))?;
+    let tree =
+        usvg::Tree::from_str(svg_str, options()).map_err(|e| SvgError::Parse(e.to_string()))?;
     let orig_size = tree.size();
     let mut eff_scale = scale.max(0.25);
 

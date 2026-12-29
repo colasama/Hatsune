@@ -4,7 +4,7 @@ use crate::error::{CoreError, Result};
 use crate::external::deduplicate_name;
 use crate::fs_tree::{TreeNode, scan_workspace};
 use crate::lock::WorkspaceLock;
-use crate::meta::WorkspaceMeta;
+use crate::meta::{FileMeta, WorkspaceMeta};
 use crate::paths::{
     DocumentOrigin, RelPath, atomic_write, canonical_or_clean, rel_within_workspace,
 };
@@ -22,6 +22,15 @@ pub enum WorkspaceEvent {
     MetaChanged,
     /// External file list changed.
     ExternalListChanged,
+}
+
+/// A deleted entry kept under `.hatsune/trash/` so the deletion can be undone.
+#[derive(Debug, Clone)]
+pub struct TrashedEntry {
+    /// Where the entry lived.
+    pub original: RelPath,
+    trashed_at: PathBuf,
+    meta: Vec<(String, FileMeta)>,
 }
 
 /// Represents an opened Hatsune workspace backed by a directory + `.hatsune/` metadata.
@@ -235,7 +244,10 @@ impl Workspace {
         if !from_abs.exists() {
             return Err(CoreError::NotFound(from_abs));
         }
-        if to_abs.exists() {
+        // On case-insensitive filesystems `note.md` → `Note.md` finds itself at the target.
+        let same_entry = from.as_str().to_lowercase() == to.as_str().to_lowercase()
+            && canonical_or_clean(&from_abs) == canonical_or_clean(&to_abs);
+        if to_abs.exists() && !same_entry {
             return Err(CoreError::AlreadyExists(to_abs));
         }
         if let Some(parent) = to_abs.parent() {
@@ -305,6 +317,64 @@ impl Workspace {
         self.save_meta()?;
         let _ = self.save_session();
         Ok(updated_docs)
+    }
+
+    /// Move an internal file or directory into `.hatsune/trash/`, keeping what is needed to
+    /// undo it with [`Self::restore_entry`].
+    pub fn trash_entry(&mut self, rel: &RelPath) -> Result<TrashedEntry> {
+        if self.read_only {
+            return Err(CoreError::ReadOnly("workspace is read-only".to_string()));
+        }
+        let abs = rel.to_abs(&self.root);
+        if rel.is_root() || !abs.exists() {
+            return Err(CoreError::NotFound(abs));
+        }
+        let slot = self
+            .hatsune_dir()
+            .join("trash")
+            .join(ulid::Ulid::new().to_string());
+        fs::create_dir_all(&slot)?;
+        let trashed_at = slot.join(rel.file_name().unwrap_or("entry"));
+        fs::rename(&abs, &trashed_at)?;
+
+        let key = rel.as_str().to_string();
+        let prefix = format!("{key}/");
+        let owned = |k: &str| k == key || k.starts_with(&prefix);
+        let meta = self
+            .meta
+            .files
+            .iter()
+            .filter(|(k, _)| owned(k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        self.meta.files.retain(|k, _| !owned(k));
+        self.save_meta()?;
+        Ok(TrashedEntry {
+            original: rel.clone(),
+            trashed_at,
+            meta,
+        })
+    }
+
+    /// Put a trashed entry back. Uses a free name if the original path is taken again.
+    pub fn restore_entry(&mut self, entry: TrashedEntry) -> Result<RelPath> {
+        let parent = entry.original.parent().unwrap_or_else(RelPath::root);
+        let dir = parent.to_abs(&self.root);
+        fs::create_dir_all(&dir)?;
+        let name = deduplicate_name(&dir, entry.original.file_name().unwrap_or("entry"));
+        let rel = parent.join(&name)?;
+        fs::rename(&entry.trashed_at, rel.to_abs(&self.root))?;
+        if let Some(slot) = entry.trashed_at.parent() {
+            let _ = fs::remove_dir(slot);
+        }
+        for (key, value) in entry.meta {
+            let suffix = &key[entry.original.as_str().len()..];
+            self.meta
+                .files
+                .insert(format!("{}{suffix}", rel.as_str()), value);
+        }
+        self.save_meta()?;
+        Ok(rel)
     }
 
     /// Delete an internal file or directory and clean up its metadata & session entries.

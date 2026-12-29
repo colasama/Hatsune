@@ -14,10 +14,11 @@ workspace = true
 
 [features]
 default = ["gpui-backend"]
-gpui-backend = ["hatsune-ui/gpui-backend", "dep:gpui", "dep:gpui_platform"]
+gpui-backend = ["hatsune-ui/gpui-backend", "dep:async-channel", "dep:gpui", "dep:gpui_platform", "dep:urlencoding"]
 
 [dependencies]
 anyhow.workspace = true
+async-channel = { workspace = true, optional = true }
 clap.workspace = true
 gpui = { workspace = true, optional = true }
 gpui_platform = { workspace = true, optional = true }
@@ -28,6 +29,7 @@ hatsune-ui = { workspace = true, default-features = false }
 image.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+urlencoding = { workspace = true, optional = true }
 
 [dev-dependencies]
 hatsune-testkit.workspace = true

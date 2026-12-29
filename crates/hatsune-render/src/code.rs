@@ -1,6 +1,9 @@
 //! Tree-sitter syntax highlighting for fenced code blocks.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 use tree_sitter_highlight::{HighlightConfiguration, HighlightEvent, Highlighter};
 
 /// Canonical highlight token names matching our theme `SyntaxColors`.
@@ -80,10 +83,24 @@ pub fn highlight_code(lang: Option<&str>, code: &str) -> Vec<HighlightSpan> {
         return Vec::new();
     }
 
-    let Some(mut config) = build_config(&norm) else {
+    // Compiling a grammar's queries takes milliseconds, so each one is built once per thread.
+    thread_local! {
+        static CONFIGS: RefCell<HashMap<String, Option<Rc<HighlightConfiguration>>>> =
+            RefCell::default();
+    }
+    let config = CONFIGS.with_borrow_mut(|configs| {
+        configs
+            .entry(norm)
+            .or_insert_with_key(|lang| {
+                let mut config = build_config(lang)?;
+                config.configure(HIGHLIGHT_NAMES);
+                Some(Rc::new(config))
+            })
+            .clone()
+    });
+    let Some(config) = config else {
         return Vec::new();
     };
-    config.configure(HIGHLIGHT_NAMES);
 
     let mut highlighter = Highlighter::new();
     let Ok(events) = highlighter.highlight(&config, code.as_bytes(), None, |_| None) else {

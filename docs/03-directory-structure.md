@@ -78,40 +78,40 @@ Hatsune/
 │   ├── hatsune-ui/                 # GPUI 视图与状态（唯一依赖 gpui 的功能 crate）
 │   │   ├── Cargo.toml
 │   │   ├── src/
-│   │   │   ├── lib.rs
 │   │   │   ├── app.rs              # AppState、初始化、事件分发
 │   │   │   ├── actions.rs          # 动作与快捷键
-│   │   │   ├── state/
-│   │   │   │   ├── workspace_state.rs
+│   │   │   ├── state/              # 不依赖图形后端
 │   │   │   │   ├── tabs.rs
-│   │   │   │   └── editor_state.rs
+│   │   │   │   ├── editor_state.rs # 文档、光标、撤销、保存
+│   │   │   │   ├── commands.rs     # 编辑命令：列表续行、配对、格式、表格、移动行
+│   │   │   │   ├── lines.rs        # 行前缀、单词与字素边界
+│   │   │   │   ├── search.rs       # 查找替换
+│   │   │   │   └── display.rs      # 源码 → 显示行（隐藏语法、偏移映射）
 │   │   │   ├── views/
-│   │   │   │   ├── welcome.rs      # 欢迎页：选择文件夹 / 打开文件
-│   │   │   │   ├── window.rs       # 主窗口布局
-│   │   │   │   ├── sidebar.rs      # 侧栏：文件树 + 标签筛选条 + 外部组
-│   │   │   │   ├── file_tree.rs
-│   │   │   │   ├── tag_filter.rs
-│   │   │   │   ├── tab_bar.rs
-│   │   │   │   ├── editor/
-│   │   │   │   │   ├── mod.rs      # 编辑区：块列表、虚拟滚动、激活块
-│   │   │   │   │   ├── block_view.rs
-│   │   │   │   │   ├── inline_view.rs
-│   │   │   │   │   ├── source_view.rs   # 源码模式
-│   │   │   │   │   ├── table_view.rs
-│   │   │   │   │   └── selection.rs
-│   │   │   │   ├── status_bar.rs   # 保存状态圆点、提示条
-│   │   │   │   ├── command_palette.rs
-│   │   │   │   └── onboarding.rs   # 冲突提示、恢复提示、转换确认
-│   │   │   └── theme.rs
+│   │   │   │   ├── window.rs       # 主窗口、提示条、输入分发
+│   │   │   │   ├── bindings.rs     # 快捷键与应用菜单
+│   │   │   │   ├── tab_bar.rs      # 与标题栏合并的标签
+│   │   │   │   ├── sidebar.rs      # 文件树、标签筛选、大纲
+│   │   │   │   ├── picker.rs       # 命令面板、快速打开、全文搜索、标签
+│   │   │   │   ├── find_bar.rs     # 查找替换条
+│   │   │   │   ├── menu.rs         # 右键菜单
+│   │   │   │   ├── input.rs        # 单行输入框
+│   │   │   │   ├── media.rs        # 公式、图表、图片的异步加载
+│   │   │   │   ├── motion.rs       # 缓动与弹性动画
+│   │   │   │   ├── icons.rs / palette.rs / welcome.rs
+│   │   │   │   └── editor/         # 布局、绘制、滚动与光标动画
+│   │   │   ├── theme.rs
+│   │   │   └── lib.rs
 │   │   └── tests/
-│   │       ├── state_tests.rs      # #[gpui::test] 逻辑测试
-│   │       └── visual_tests.rs     # 无头渲染截图（见 06）
+│   │       ├── state_tests.rs
+│   │       ├── command_tests.rs    # 编辑命令
+│   │       └── display_tests.rs    # 显示行与偏移映射
 │   ├── hatsune-app/                # 二进制入口
 │   │   ├── Cargo.toml
 │   │   └── src/
 │   │       ├── main.rs             # 参数解析、日志、启动
 │   │       ├── cli.rs              # --screenshot / --workspace / --file / --theme / --size / --mode
-│   │       ├── platform.rs         # 文件关联、单实例、打开外部文件
+│   │       ├── platform.rs         # 日志、解析系统交来的文件 URL
 │   │       └── screenshot.rs       # 截图模式驱动（窗口就绪 → 截图 → 退出）
 │   └── hatsune-testkit/            # 测试工具库
 │       ├── Cargo.toml

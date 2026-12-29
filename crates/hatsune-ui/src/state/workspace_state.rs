@@ -1,6 +1,6 @@
 //! Workspace UI state: file tree, filtered tree, sidebar expansion, external list, and notices.
 
-use hatsune_core::{TagFilter, TreeNode, Workspace, WorkspaceWatcher};
+use hatsune_core::{Session, TagFilter, TreeNode, Workspace, WorkspaceWatcher};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -45,6 +45,8 @@ pub struct WorkspaceState {
     pub watcher: Option<WorkspaceWatcher>,
     /// Non-modal notice banners.
     pub notices: Vec<BannerNotice>,
+    /// Session as last written to disk.
+    pub saved_session: Option<Session>,
 }
 
 impl WorkspaceState {
@@ -73,6 +75,7 @@ impl WorkspaceState {
             visible_tree,
             expanded_dirs,
             selected_path,
+            saved_session: None,
             tag_filter,
             sidebar_visible,
             sidebar_width,

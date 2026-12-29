@@ -17,12 +17,10 @@ fn e2e_external_open_save_and_convert_flow() {
     app.open_file(&ext_path).unwrap();
 
     // Edit external file and flush back to its original path
-    let theme = app.theme.clone();
-    let cw = app.content_width;
     {
         let ed = &mut app.tabs.active_tab_mut().unwrap().editor;
         let len = ed.rope.len_bytes();
-        ed.replace_range(len..len, "Added line.\n", &theme, cw);
+        ed.replace_range(len..len, "Added line.\n");
         ed.flush_save().unwrap();
     }
     assert!(

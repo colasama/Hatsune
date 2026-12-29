@@ -5,7 +5,8 @@ use crate::state::{BannerNotice, EditorState, OpenTab, TabManager, WorkspaceStat
 use crate::theme::resolve_theme;
 use hatsune_core::{
     AppDirs, ConvertMode, ConvertOptions, DocumentOrigin, EditorMode, GlobalConfig, RelPath,
-    ThemePreference, WatchEvent, Workspace, convert_external_to_internal,
+    TagManager, ThemePreference, TrashedEntry, WatchEvent, Workspace, WorkspaceMeta,
+    convert_external_to_internal,
 };
 use hatsune_render::{RenderService, Theme};
 use nucleo::pattern::{CaseMatching, Normalization, Pattern};
@@ -23,6 +24,23 @@ pub enum ActiveOverlay {
     CommandPalette,
     /// Quick file open (`Ctrl+P`).
     QuickOpen,
+    /// Full-text search across the workspace.
+    Search,
+    /// Tags of one document.
+    Tags,
+}
+
+/// One line matched by a workspace search.
+#[derive(Debug, Clone)]
+pub struct SearchHit {
+    /// File containing the match.
+    pub rel: RelPath,
+    /// Text of the matching line.
+    pub line: String,
+    /// Match range inside `line`.
+    pub in_line: std::ops::Range<usize>,
+    /// Match range inside the file.
+    pub range: std::ops::Range<usize>,
 }
 
 /// Top-level application state (usable both inside GPUI `Entity<AppState>` and in headless tests).
@@ -39,12 +57,18 @@ pub struct AppState {
     pub theme: Theme,
     /// Theme preference.
     pub theme_pref: ThemePreference,
+    /// Whether the operating system currently uses a dark appearance.
+    pub system_dark: bool,
     /// Content column max width in logical pixels.
     pub content_width: f32,
     /// Font scaling factor.
     pub font_scale: f32,
     /// Typewriter scrolling mode toggle.
     pub typewriter_mode: bool,
+    /// Dim everything except the current paragraph.
+    pub focus_mode: bool,
+    /// Recently closed documents, most recent last.
+    closed: Vec<DocumentOrigin>,
     /// Shared math/diagram render service & cache.
     pub render_service: Arc<RenderService>,
     /// Currently open modal/palette overlay.
@@ -78,9 +102,12 @@ impl AppState {
             tabs: TabManager::default(),
             theme,
             theme_pref,
+            system_dark: false,
             content_width,
             font_scale,
             typewriter_mode,
+            focus_mode: false,
+            closed: Vec::new(),
             render_service: Arc::new(RenderService::memory_only()),
             overlay: ActiveOverlay::None,
             overlay_query: String::new(),
@@ -102,7 +129,7 @@ impl AppState {
         let saved_tabs = ws.session().tabs.clone();
         let saved_active = ws.session().active_tab;
         self.theme_pref = ws.session().theme;
-        self.theme = resolve_theme(self.theme_pref, false);
+        self.theme = resolve_theme(self.theme_pref, self.system_dark);
         self.content_width = ws.session().editor.content_width as f32;
         self.font_scale = ws.session().editor.font_scale;
 
@@ -113,7 +140,7 @@ impl AppState {
         let mut ws_state = WorkspaceState::new(ws)?;
         for missing_ext in report.missing_external {
             ws_state.notices.push(BannerNotice::Info(format!(
-                "External file unavailable: {}",
+                "找不到 {}",
                 missing_ext.display()
             )));
         }
@@ -175,14 +202,8 @@ impl AppState {
         };
 
         let debounce_ms = self.config.editor.autosave_debounce_ms;
-        let editor = EditorState::open(
-            origin.clone(),
-            abs_path.clone(),
-            recovery_dir,
-            debounce_ms,
-            &self.theme,
-            self.content_width,
-        )?;
+        let editor =
+            EditorState::open(origin.clone(), abs_path.clone(), recovery_dir, debounce_ms)?;
 
         if let DocumentOrigin::External(ref ext_p) = origin
             && let Some(ref mut ws_state) = self.workspace_state
@@ -208,6 +229,129 @@ impl AppState {
         let rel = ws_state.workspace.create_file(dir, None)?;
         ws_state.refresh_tree()?;
         self.open_origin(DocumentOrigin::Internal(rel.clone()))?;
+        Ok(rel)
+    }
+
+    /// Close a tab, remembering it for "reopen".
+    pub fn close_tab(&mut self, index: usize) {
+        if let Some(tab) = self.tabs.close(index) {
+            self.closed.retain(|o| *o != tab.origin);
+            self.closed.push(tab.origin);
+        }
+    }
+
+    /// Directory new entries go to: the selected folder, or the folder of the selected file.
+    pub fn target_dir(&self) -> Option<RelPath> {
+        let ws = self.workspace_state.as_ref()?;
+        let rel = RelPath::new(ws.selected_path.as_deref()?).ok()?;
+        if rel.to_abs(ws.workspace.root()).is_dir() {
+            Some(rel)
+        } else {
+            rel.parent()
+        }
+        .filter(|d| !d.is_root())
+    }
+
+    /// Create a folder with a free name and return its path.
+    pub fn new_folder_in_workspace(
+        &mut self,
+        dir: Option<&RelPath>,
+    ) -> hatsune_core::Result<RelPath> {
+        let ws = self.workspace_mut()?;
+        let parent = dir.cloned().unwrap_or_else(RelPath::root);
+        let abs = parent.to_abs(ws.workspace.root());
+        let name = hatsune_core::external::deduplicate_name(&abs, "新建文件夹");
+        let rel = ws.workspace.create_dir(dir, &name)?;
+        ws.refresh_tree()?;
+        Ok(rel)
+    }
+
+    fn workspace_mut(&mut self) -> hatsune_core::Result<&mut WorkspaceState> {
+        self.workspace_state
+            .as_mut()
+            .ok_or_else(|| hatsune_core::CoreError::NotFound(PathBuf::from("no active workspace")))
+    }
+
+    /// Rename or move an entry, keeping open tabs attached to it.
+    pub fn rename_entry(&mut self, from: &RelPath, to: &RelPath) -> hatsune_core::Result<()> {
+        if from == to {
+            return Ok(());
+        }
+        self.tabs.flush_all();
+        let ws = self.workspace_mut()?;
+        ws.workspace.rename_entry(from, to, true)?;
+        let root = ws.workspace.root().to_path_buf();
+        if ws.selected_path.as_deref() == Some(from.as_str()) {
+            ws.selected_path = Some(to.as_str().to_string());
+        }
+        if ws.expanded_dirs.remove(from.as_str()) {
+            ws.expanded_dirs.insert(to.as_str().to_string());
+        }
+        ws.refresh_tree()?;
+        let prefix = format!("{}/", from.as_str());
+        for tab in &mut self.tabs.tabs {
+            let DocumentOrigin::Internal(rel) = &tab.origin else {
+                continue;
+            };
+            let moved = if rel == from {
+                to.clone()
+            } else if let Some(rest) = rel.as_str().strip_prefix(&prefix) {
+                to.join(rest)?
+            } else {
+                continue;
+            };
+            tab.editor.save.path = moved.to_abs(&root);
+            tab.origin = DocumentOrigin::Internal(moved);
+            tab.editor.save.origin = tab.origin.clone();
+        }
+        Ok(())
+    }
+
+    /// Rename an entry in place. Files without an extension keep their current one.
+    pub fn rename_to(&mut self, rel: &RelPath, name: &str) -> hatsune_core::Result<RelPath> {
+        let name = name.trim();
+        if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+            return Err(hatsune_core::CoreError::InvalidPath(name.to_string()));
+        }
+        let is_dir = self
+            .workspace_state
+            .as_ref()
+            .is_some_and(|ws| rel.to_abs(ws.workspace.root()).is_dir());
+        let old = Path::new(rel.file_name().unwrap_or(""));
+        let name = match old.extension() {
+            Some(ext) if !is_dir && Path::new(name).extension() != Some(ext) => {
+                format!("{name}.{}", ext.to_string_lossy())
+            }
+            _ => name.to_string(),
+        };
+        let to = rel.parent().unwrap_or_else(RelPath::root).join(name)?;
+        self.rename_entry(rel, &to)?;
+        Ok(to)
+    }
+
+    /// Move an entry to the workspace trash and close its tabs.
+    pub fn trash_entry(&mut self, rel: &RelPath) -> hatsune_core::Result<TrashedEntry> {
+        self.tabs.flush_all();
+        let entry = self.workspace_mut()?.workspace.trash_entry(rel)?;
+        let prefix = format!("{}/", rel.as_str());
+        while let Some(i) = self.tabs.tabs.iter().position(|t| {
+            matches!(&t.origin, DocumentOrigin::Internal(r)
+                if r == rel || r.as_str().starts_with(&prefix))
+        }) {
+            // Dropped without flushing: saving now would recreate the file.
+            self.tabs.discard(i);
+        }
+        let ws = self.workspace_mut()?;
+        ws.selected_path = None;
+        ws.refresh_tree()?;
+        Ok(entry)
+    }
+
+    /// Undo [`Self::trash_entry`].
+    pub fn restore_entry(&mut self, entry: TrashedEntry) -> hatsune_core::Result<RelPath> {
+        let ws = self.workspace_mut()?;
+        let rel = ws.workspace.restore_entry(entry)?;
+        ws.refresh_tree()?;
         Ok(rel)
     }
 
@@ -266,8 +410,20 @@ impl AppState {
                 }
             }
             AppAction::CloseTab => {
-                let idx = self.tabs.active;
-                self.tabs.close(idx);
+                self.close_tab(self.tabs.active);
+            }
+            AppAction::ReopenTab => {
+                while let Some(origin) = self.closed.pop() {
+                    if self.open_origin(origin).is_ok() {
+                        break;
+                    }
+                }
+            }
+            AppAction::NextTab => self.tabs.cycle(true),
+            AppAction::PrevTab => self.tabs.cycle(false),
+            AppAction::ActivateTab(n) => {
+                let last = self.tabs.tabs.len().saturating_sub(1);
+                self.tabs.active = if n == 8 { last } else { (n as usize).min(last) };
             }
             AppAction::ToggleSourceMode => {
                 if let Some(tab) = self.tabs.active_tab_mut() {
@@ -310,46 +466,46 @@ impl AppState {
                     ThemePreference::Dark => ThemePreference::System,
                     ThemePreference::System => ThemePreference::Light,
                 };
-                self.theme = resolve_theme(self.theme_pref, false);
+                self.theme = resolve_theme(self.theme_pref, self.system_dark);
+            }
+            AppAction::ToggleFocusMode => self.focus_mode = !self.focus_mode,
+            AppAction::ZoomIn => self.font_scale = (self.font_scale + 0.1).min(2.4),
+            AppAction::ZoomOut => self.font_scale = (self.font_scale - 0.1).max(0.7),
+            AppAction::ZoomReset => self.font_scale = 1.0,
+            AppAction::EditTags => self.overlay = ActiveOverlay::Tags,
+            AppAction::SearchWorkspace => {
+                self.overlay = ActiveOverlay::Search;
+                self.overlay_query.clear();
             }
             AppAction::ToggleTypewriterMode => {
                 self.typewriter_mode = !self.typewriter_mode;
             }
             AppAction::Undo => {
-                let theme = self.theme.clone();
-                let cw = self.content_width;
                 if let Some(tab) = self.tabs.active_tab_mut() {
-                    tab.editor.undo(&theme, cw);
+                    tab.editor.undo();
                 }
             }
             AppAction::Redo => {
-                let theme = self.theme.clone();
-                let cw = self.content_width;
                 if let Some(tab) = self.tabs.active_tab_mut() {
-                    tab.editor.redo(&theme, cw);
+                    tab.editor.redo();
                 }
             }
             AppAction::TableAddRow => {
-                let theme = self.theme.clone();
-                let cw = self.content_width;
                 if let Some(tab) = self.tabs.active_tab_mut()
                     && let Some(blk) = tab.editor.active_block
                 {
-                    tab.editor.table_add_row(blk, &theme, cw);
+                    tab.editor.table_add_row(blk);
                 }
             }
             AppAction::TableAddColumn => {
-                let theme = self.theme.clone();
-                let cw = self.content_width;
                 if let Some(tab) = self.tabs.active_tab_mut()
                     && let Some(blk) = tab.editor.active_block
                 {
-                    tab.editor.table_add_column(blk, &theme, cw);
+                    tab.editor.table_add_column(blk);
                 }
             }
-            AppAction::OpenWorkspace | AppAction::OpenExternalFile | AppAction::NewFolder => {
-                // Handled by platform file dialogs in the UI shell.
-            }
+            // Everything else needs a window: dialogs, focus, or visual layout.
+            _ => {}
         }
     }
 
@@ -387,7 +543,8 @@ impl AppState {
         let mut scored: Vec<(u32, &'static CommandDescriptor)> = BUILTIN_COMMANDS
             .iter()
             .filter_map(|cmd| {
-                let hay = Utf32Str::new(cmd.title, &mut buf);
+                let text = format!("{} {}", cmd.title, cmd.id);
+                let hay = Utf32Str::new(&text, &mut buf);
                 pattern.score(hay, &mut matcher).map(|score| (score, cmd))
             })
             .collect();
@@ -396,12 +553,11 @@ impl AppState {
     }
 
     /// Process pending filesystem watcher events and run autosave ticks.
-    pub fn tick(&mut self, now: Instant) {
-        let theme = self.theme.clone();
-        let cw = self.content_width;
-
+    /// Returns `true` when something visible may have changed.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let mut changed = false;
         for tab in &mut self.tabs.tabs {
-            let _ = tab.editor.tick_autosave(now);
+            changed |= matches!(tab.editor.tick_autosave(now), Ok(Some(_)) | Err(_));
         }
 
         // Drain filesystem watcher events if workspace is open
@@ -420,6 +576,7 @@ impl AppState {
         };
 
         if !events.is_empty() {
+            changed = true;
             let mut tree_dirty = false;
             for ev in events {
                 match ev {
@@ -429,12 +586,21 @@ impl AppState {
                     WatchEvent::FileModified(path) => {
                         for tab in &mut self.tabs.tabs {
                             if tab.editor.save.path == path {
+                                // Our own saves come back as events too, often after the
+                                // user has typed on; only foreign content is a conflict.
+                                let ours = std::fs::read(&path).is_ok_and(|bytes| {
+                                    hatsune_core::paths::content_hash(&bytes)
+                                        == tab.editor.save.base_hash
+                                });
+                                if ours {
+                                    continue;
+                                }
                                 if !tab.editor.save.is_dirty() {
-                                    let _ = tab.editor.reload_from_disk(&theme, cw);
+                                    let _ = tab.editor.reload_from_disk();
                                 } else {
                                     tab.editor.save_state = crate::state::SaveVisualState::Conflict;
                                     tab.editor.status_message =
-                                        Some("File modified externally while unsaved".to_string());
+                                        Some("磁盘上的文件已被修改".to_string());
                                 }
                             }
                         }
@@ -445,21 +611,106 @@ impl AppState {
                 let _ = ws_state.refresh_tree();
             }
         }
+        changed
+    }
+
+    /// Collect lines containing `query` from `files`, reading from disk (call off the UI thread).
+    pub fn search_files(root: &Path, files: &[RelPath], query: &str) -> Vec<SearchHit> {
+        let mut hits = Vec::new();
+        for rel in files.iter().filter(|r| r.is_markdown()) {
+            let Ok(text) = std::fs::read_to_string(rel.to_abs(root)) else {
+                continue;
+            };
+            let mut last_end = 0;
+            for range in crate::state::search::find_all(&text, query, false) {
+                if range.start < last_end {
+                    continue;
+                }
+                let start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
+                last_end = text[range.end..]
+                    .find('\n')
+                    .map_or(text.len(), |i| range.end + i);
+                hits.push(SearchHit {
+                    rel: rel.clone(),
+                    line: text[start..last_end].to_string(),
+                    in_line: range.start - start..range.end - start,
+                    range,
+                });
+                if hits.len() >= 200 {
+                    return hits;
+                }
+            }
+        }
+        hits
+    }
+
+    /// Put an existing tag on a document, or take it off.
+    pub fn toggle_tag(&mut self, rel: &RelPath, id: &str) {
+        self.edit_tags(|meta| {
+            if TagManager::file_tags(meta, rel.as_str())
+                .iter()
+                .any(|t| t == id)
+            {
+                TagManager::remove_tag_from_file(meta, rel.as_str(), id);
+            } else {
+                TagManager::add_tag_to_file(meta, rel.as_str(), id);
+            }
+        });
+    }
+
+    /// Put the tag called `name` on a document, creating the tag if needed.
+    pub fn add_tag(&mut self, rel: &RelPath, name: &str) {
+        self.edit_tags(|meta| {
+            let tag = TagManager::create_tag(meta, name, None);
+            TagManager::add_tag_to_file(meta, rel.as_str(), &tag.id);
+        });
+    }
+
+    /// Delete a tag everywhere, including from the active filter.
+    pub fn delete_tag(&mut self, id: &str) {
+        if let Some(ws) = &mut self.workspace_state {
+            ws.tag_filter.tags.retain(|t| t != id);
+        }
+        self.edit_tags(|meta| {
+            TagManager::delete_tag(meta, id);
+        });
+    }
+
+    fn edit_tags(&mut self, edit: impl FnOnce(&mut WorkspaceMeta)) {
+        if let Some(ws) = &mut self.workspace_state {
+            edit(ws.workspace.meta_mut());
+            let _ = ws.workspace.save_meta();
+            let _ = ws.refresh_tree();
+        }
     }
 
     /// Flush all open documents and persist `.hatsune/session.json`.
     pub fn save_session_and_flush(&mut self) {
         self.tabs.flush_all();
-        if let Some(ref mut ws_state) = self.workspace_state {
-            ws_state.sync_to_session();
-            let sess = ws_state.workspace.session_mut();
-            sess.tabs = self.tabs.to_sessions();
-            sess.active_tab = self.tabs.active;
-            sess.theme = self.theme_pref;
-            sess.editor.content_width = self.content_width as u32;
-            sess.editor.font_scale = self.font_scale;
-            let _ = ws_state.workspace.save_session();
+        self.save_session_if_changed();
+    }
+
+    /// Write `.hatsune/session.json` when it differs from what is on disk, so that a crash or a
+    /// forced shutdown does not lose the open tabs. Returns whether it was written.
+    pub fn save_session_if_changed(&mut self) -> bool {
+        let Some(ws_state) = &mut self.workspace_state else {
+            return false;
+        };
+        ws_state.sync_to_session();
+        let sess = ws_state.workspace.session_mut();
+        sess.tabs = self.tabs.to_sessions();
+        sess.active_tab = self.tabs.active;
+        sess.theme = self.theme_pref;
+        sess.editor.content_width = self.content_width as u32;
+        sess.editor.font_scale = self.font_scale;
+        if ws_state.saved_session.as_ref() == Some(ws_state.workspace.session()) {
+            return false;
         }
+        let saved = ws_state.workspace.save_session().is_ok();
+        if saved {
+            ws_state.saved_session = Some(ws_state.workspace.session().clone());
+        }
+        saved
     }
 }
 

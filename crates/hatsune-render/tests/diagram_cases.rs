@@ -56,3 +56,13 @@ fn highlights_rust_and_falls_back_on_unknown_lang() {
     let plain = highlight_code(Some("unknown_lang_xyz"), "hello world");
     assert!(plain.is_empty());
 }
+
+#[test]
+fn renders_wrapped_cjk_labels_and_the_dark_theme() {
+    let source = "flowchart TD\n A[启动] --> B{是否有上次工作区?}\n B -->|是| C[打开工作区]\n";
+    let render = |dark| render_diagram(DiagramKind::Mermaid, source, dark, 1.0, Some(720)).unwrap();
+    let (light, dark) = (render(false), render(true));
+    assert!(!light.svg.contains("<foreignObject"));
+    assert!(light.bitmap.non_transparent_ratio() > 0.05);
+    assert_ne!(light.svg, dark.svg);
+}

@@ -46,7 +46,7 @@ fn main() -> anyhow::Result<()> {
 
     #[cfg(feature = "gpui-backend")]
     {
-        launch_gpui(state, args.parsed_size())?;
+        launch_gpui(state, &args)?;
         Ok(())
     }
 
@@ -61,22 +61,103 @@ fn main() -> anyhow::Result<()> {
 }
 
 #[cfg(feature = "gpui-backend")]
-fn launch_gpui(state: AppState, (w, h): (u32, u32)) -> anyhow::Result<()> {
-    use gpui::{AppContext, Bounds, WindowBounds, WindowOptions, px, size};
-    use hatsune_ui::views::window::HatsuneWindow;
+fn launch_gpui(state: AppState, args: &CliArgs) -> anyhow::Result<()> {
+    use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};
+    use hatsune_ui::views::{bindings, window::HatsuneWindow};
 
-    gpui_platform::application().run(move |cx| {
-        let bounds = Bounds::centered(None, size(px(w as f32), px(h as f32)), cx);
+    let saved = state
+        .workspace_state
+        .as_ref()
+        .map(|ws| ws.workspace.session().window.clone());
+    let explicit = args.size.is_some();
+    let (w, h) = args.parsed_size();
+
+    // Files can arrive before the window exists, so they wait in a channel until it does.
+    let (opened, incoming) = async_channel::unbounded();
+    let app = gpui_platform::application();
+    app.on_open_urls(move |urls| {
+        let paths: Vec<_> = urls
+            .iter()
+            .filter_map(|u| platform::path_from_url(u))
+            .collect();
+        if !paths.is_empty() {
+            let _ = opened.try_send(paths);
+        }
+    });
+
+    app.run(move |cx| {
+        bindings::bind_keys(cx, &state.config.keymap);
+        bindings::set_menus(cx);
+        cx.activate(true);
+
+        let centered = Bounds::centered(None, size(px(w as f32), px(h as f32)), cx);
+        let bounds = match saved {
+            Some(g) if !explicit && g.width >= 480 && g.height >= 320 => {
+                let area = Bounds::new(
+                    point(px(g.x as f32), px(g.y as f32)),
+                    size(px(g.width as f32), px(g.height as f32)),
+                );
+                // The display it was saved on may be gone.
+                let visible = cx.displays().iter().any(|d| {
+                    let common = d.bounds().intersect(&area);
+                    common.size.width > px(120.0) && common.size.height > px(80.0)
+                });
+                match (visible, g.maximized) {
+                    (true, true) => WindowBounds::Maximized(area),
+                    (true, false) => WindowBounds::Windowed(area),
+                    _ => WindowBounds::Windowed(centered),
+                }
+            }
+            _ => WindowBounds::Windowed(centered),
+        };
+        let options = WindowOptions {
+            window_bounds: Some(bounds),
+            window_min_size: Some(size(px(480.0), px(320.0))),
+            app_id: Some("hatsune".to_string()),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Hatsune".into()),
+                appears_transparent: cfg!(target_os = "macos"),
+                traffic_light_position: Some(point(px(14.0), px(14.0))),
+            }),
+            ..Default::default()
+        };
+        let window = cx.open_window(options, |window, cx| {
+            let view = cx.new(|cx| HatsuneWindow::new(state, window, cx));
+            let closing = view.downgrade();
+            window.on_window_should_close(cx, move |_, cx| {
+                let _ = closing.update(cx, |this, _| this.persist());
+                true
+            });
+            let quitting = view.downgrade();
+            cx.on_app_quit(move |cx| {
+                let _ = quitting.update(cx, |this, _| this.persist());
+                async {}
+            })
+            .detach();
+            view
+        });
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
         cx.spawn(async move |cx| {
-            let _ = cx
-                .open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(bounds)),
-                        ..Default::default()
-                    },
-                    |_, cx| cx.new(|_| HatsuneWindow::new(state)),
-                )
-                .await;
+            let window = match window.await {
+                Ok(window) => window,
+                Err(e) => {
+                    tracing::error!("cannot open window: {e}");
+                    return;
+                }
+            };
+            while let Ok(paths) = incoming.recv().await {
+                let opened = window.update(cx, |view, window, cx| {
+                    view.open_from_system(&paths, window, cx);
+                });
+                if opened.is_err() {
+                    return;
+                }
+            }
         })
         .detach();
     });

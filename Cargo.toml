@@ -12,7 +12,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.101"
 license = "Apache-2.0"
 
 [workspace.lints.rust]
@@ -47,13 +47,15 @@ toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ulid = "1"
+unicode-segmentation = "1"
 urlencoding = "2"
 
 # Markdown & Rendering
 comrak = { version = "1.4", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 katex-native = { version = "0.1", features = ["raster"] }
-merman = "0.13"
+# `parity-svg` covers the diagrams the default compact emitter refuses, such as wrapped CJK labels.
+merman = { version = "0.13", features = ["parity-svg"] }
 resvg = "0.45"
 tree-sitter = "0.25"
 tree-sitter-highlight = "0.25"
@@ -72,7 +74,9 @@ tree-sitter-yaml = "0.7"
 
 # UI (GPUI 0.3)
 gpui = "0.3.0"
-gpui_platform = "0.3.0"
+# `font-kit` draws text on macOS, `runtime_shaders` avoids needing Xcode's Metal toolchain to
+# build there, and `wayland`/`x11` open windows on Linux.
+gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
 
 # Testing
 insta = { version = "1", features = ["json", "yaml"] }

@@ -63,3 +63,34 @@ fn disk_cache_roundtrip_serves_cached_bitmap() {
         _ => panic!("expected Ready results from cache"),
     }
 }
+
+#[test]
+fn display_math_is_tight_and_digits_are_upright() {
+    let render = |latex: &str, display| {
+        render_math(&MathRequest {
+            latex: latex.to_string(),
+            display,
+            font_size_px: 20.0,
+            scale: 2.0,
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    // Without a tag the bitmap hugs the formula instead of spanning a column.
+    let inline = render("x + 1", false);
+    let display = render("x + 1", true);
+    assert!(display.bitmap.width <= inline.bitmap.width + 4);
+
+    // The stem of an upright "1" covers the same columns in every row.
+    let one = render("1", false).bitmap;
+    let ink = |y: u32| {
+        let row = &one.rgba[(y * one.width * 4) as usize..((y + 1) * one.width * 4) as usize];
+        let hits: Vec<_> = (0..one.width as usize)
+            .filter(|x| row[x * 4 + 3] > 200)
+            .collect();
+        (!hits.is_empty()).then(|| *hits.last().unwrap())
+    };
+    let rows: Vec<_> = (0..one.height).filter_map(ink).collect();
+    let (top, mid) = (rows[rows.len() / 3], rows[rows.len() * 2 / 3]);
+    assert!(top.abs_diff(mid) <= 1, "slanted: {top} vs {mid}");
+}

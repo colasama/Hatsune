@@ -6,8 +6,8 @@ pub mod state;
 pub mod theme;
 pub mod views;
 
-pub use actions::{AppAction, BUILTIN_COMMANDS, CommandDescriptor};
-pub use app::{ActiveOverlay, AppState};
+pub use actions::{AppAction, BUILTIN_COMMANDS, CommandDescriptor, EditCommand};
+pub use app::{ActiveOverlay, AppState, SearchHit};
 pub use state::{
     BannerNotice, EditTransaction, EditorState, ImeComposition, OpenTab, SaveVisualState,
     TabManager, WorkspaceState,
